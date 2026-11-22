@@ -1,0 +1,385 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { actionLabel, api, day, downloadXlsx, num, when } from '../api.js';
+import { useAuth } from '../App.jsx';
+import { FolderSelect, ItemForm, Modal, RegBadge } from '../components/ui.jsx';
+import { LocationIcon } from '../components/icons.jsx';
+
+export default function Items() {
+  const { canEdit } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const folderId = params.get('folder') ? Number(params.get('folder')) : null;
+  const q = params.get('q') || '';
+  const category = params.get('category') || '';
+  const registered = params.get('registered'); // '1' | '0' | null
+  const all = params.get('all') === '1';
+  const filtered = Boolean(q || category || registered !== null || all);
+
+  const [folders, setFolders] = useState([]);
+  const [items, setItems] = useState([]);
+  const [categories, setCategories] = useState([]);
+  // modal: { type: 'new' | 'edit' | 'copy' | 'move' | 'folder' | 'rename' | 'moveFolder', item? }
+  const [modal, setModal] = useState(null);
+  const close = () => setModal(null);
+
+  const load = useCallback(() => {
+    const qs = new URLSearchParams();
+    if (q) qs.set('q', q);
+    if (category) qs.set('category', category);
+    if (registered !== null) qs.set('registered', registered);
+    if (all) qs.set('all', '1');
+    if (!filtered && folderId) qs.set('folder', folderId);
+    api('/items?' + qs).then(setItems);
+    api('/folders').then(setFolders);
+    api('/categories').then(setCategories);
+  }, [q, category, registered, all, folderId, filtered]);
+  useEffect(load, [load]);
+
+  const byId = useMemo(() => Object.fromEntries(folders.map((f) => [f.id, f])), [folders]);
+  const current = folderId ? byId[folderId] : null;
+  const crumbs = [];
+  for (let f = current; f; f = byId[f.parent_id]) crumbs.unshift(f);
+  const subfolders = filtered ? [] : folders.filter((f) => (f.parent_id ?? null) === folderId);
+
+  const goFolder = (id) => setParams(id ? { folder: id } : {});
+  const toggle = (key, value) => setParams(params.get(key) === value ? {} : { [key]: value });
+  const saved = () => { close(); load(); };
+
+  const deleteFolder = async () => {
+    if (!confirm(`Видалити розташування «${current.name}»? Його позиції та вкладені розташування буде переміщено на рівень вище.`)) return;
+    await api(`/folders/${current.id}`, { method: 'DELETE' });
+    goFolder(current.parent_id);
+  };
+  // quick ±1 quantity change; updates the row in place without reloading the list
+  const [busyQty, setBusyQty] = useState(null);
+  const adjustQty = async (i, delta) => {
+    if (busyQty) return;
+    setBusyQty(i.id);
+    try {
+      const { quantity } = await api(`/items/${i.id}/adjust`, { method: 'POST', body: { delta } });
+      setItems((list) => list.map((x) => (x.id === i.id ? { ...x, quantity } : x)));
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      setBusyQty(null);
+    }
+  };
+
+  const deleteItem = async (i) => {
+    if (!confirm(`Видалити «${i.name}»${i.serial ? ` (SN ${i.serial})` : ''}? Цю дію неможливо скасувати.`)) return false;
+    await api(`/items/${i.id}`, { method: 'DELETE' });
+    load();
+    return true;
+  };
+
+  const totalQty = items.reduce((s, i) => s + i.quantity, 0);
+
+  // column sorting: click a header → ascending, again → descending, third time → off
+  const [sort, setSort] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('inv_sort')) || null; } catch { return null; }
+  });
+  const sortBy = (key) => {
+    const next = sort?.key !== key ? { key, dir: 1 } : sort.dir === 1 ? { key, dir: -1 } : null;
+    setSort(next);
+    try { localStorage.setItem('inv_sort', JSON.stringify(next)); } catch {}
+  };
+  const sortedItems = useMemo(() => {
+    if (!sort) return items;
+    const col = COLUMNS.find((c) => c.key === sort.key);
+    if (!col) return items;
+    return [...items].sort((a, b) => {
+      const va = col.value(a), vb = col.value(b);
+      const ea = va === '' || va == null, eb = vb === '' || vb == null;
+      if (ea || eb) return ea === eb ? 0 : ea ? 1 : -1; // empty values always last
+      const r = typeof va === 'number' ? va - vb : collator.compare(va, vb);
+      return r * sort.dir || collator.compare(a.name, b.name);
+    });
+  }, [items, sort]);
+  const Th = ({ k, className = '' }) => {
+    const col = COLUMNS.find((c) => c.key === k);
+    const active = sort?.key === k;
+    return (
+      <th className={`sortable ${className} ${active ? 'sorted' : ''}`} onClick={() => sortBy(k)}
+        title="Сортувати" aria-sort={active ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
+        {col.label}<span className="sort-ind">{active ? (sort.dir === 1 ? '▲' : '▼') : '↕'}</span>
+      </th>
+    );
+  };
+  const showLocation = filtered;
+
+  return (
+    <>
+      <div className="page-head">
+        <div className="crumbs">
+          {filtered ? (
+            <h2>
+              {q && <>Пошук: «{q}»</>}
+              {category && <>Категорія: {category}</>}
+              {registered === '1' && <>Облік: ТАК</>}
+              {registered === '0' && <>Облік: НІ</>}
+              {all && <>Усі позиції</>}
+              <button className="btn ghost sm" onClick={() => setParams({})}>✕ Скинути</button>
+            </h2>
+          ) : (
+            <h2>
+              <a onClick={() => goFolder(null)}>Розташування</a>
+              {crumbs.map((c) => <span key={c.id}> / <a onClick={() => goFolder(c.id)}>{c.name}</a></span>)}
+            </h2>
+          )}
+        </div>
+        <div className="toolbar">
+          <button className="btn ghost" onClick={downloadXlsx}>Експорт в Excel</button>
+          {canEdit && !filtered && <button className="btn" onClick={() => setModal({ type: 'folder' })}>+ Розташування</button>}
+          {canEdit && <button className="btn primary" onClick={() => setModal({ type: 'new' })}>+ Позиція</button>}
+        </div>
+      </div>
+
+      {current && canEdit && !filtered && (
+        <div className="folder-actions">
+          <button className="btn ghost sm" onClick={() => setModal({ type: 'rename' })}>Перейменувати розташування</button>
+          <button className="btn ghost sm" onClick={() => setModal({ type: 'moveFolder' })}>Перемістити розташування</button>
+          <button className="btn ghost sm danger" onClick={deleteFolder}>Видалити розташування</button>
+        </div>
+      )}
+
+      <div className="chips">
+        <button className={`chip ${all ? 'on' : ''}`} onClick={() => toggle('all', '1')}>Усі позиції</button>
+        <button className={`chip ${registered === '1' ? 'on' : ''}`} onClick={() => toggle('registered', '1')}>Облік: ТАК</button>
+        <button className={`chip ${registered === '0' ? 'on warn' : ''}`} onClick={() => toggle('registered', '0')}>Облік: НІ</button>
+        <span className="chip-sep" />
+        {categories.filter((c) => c.count > 0).map((c) => (
+          <button key={c.name} className={`chip ${category === c.name ? 'on' : ''}`} onClick={() => toggle('category', c.name)}>
+            {c.name} <small>{c.count}</small>
+          </button>
+        ))}
+      </div>
+
+      <div className="summary muted">
+        {subfolders.length > 0 && `${subfolders.length} розташ. · `}{items.length} поз. · загальна к-сть {num(totalQty)}
+      </div>
+
+      {subfolders.length > 0 && (
+        <div className="grid folders-grid">
+          {subfolders.map((f) => (
+            <div key={f.id} className="card tile folder" onClick={() => goFolder(f.id)}>
+              <div className="folder-icon"><LocationIcon size={26} /></div>
+              <div className="tile-body">
+                <div className="tile-title">{f.name}</div>
+                <small className="muted">{f.item_count} поз.{folders.some((x) => x.parent_id === f.id) && ` · ${folders.filter((x) => x.parent_id === f.id).length} вкладених`}</small>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {subfolders.length === 0 && items.length === 0 && (
+        <div className="empty card">
+          <p>{filtered ? 'Нічого не знайдено.' : 'Тут немає позицій.'}</p>
+          {canEdit && !filtered && <button className="btn primary" onClick={() => setModal({ type: 'new' })}>Додати позицію</button>}
+        </div>
+      )}
+
+      {items.length > 0 && (
+        <div className="card table-wrap">
+          <table className="items-table">
+            <thead>
+              <tr>
+                <Th k="name" className="name-col" /><Th k="category" /><Th k="serial" /><Th k="registered" /><Th k="quantity" className="num" />
+                {showLocation && <Th k="location" />}<Th k="responsible" /><Th k="moved_at" /><Th k="notes" />
+                <th className="actions-col" />
+              </tr>
+            </thead>
+            <tbody>
+              {sortedItems.map((i) => (
+                <tr key={i.id} className="clickable" onClick={() => setModal({ type: 'view', item: i })}>
+                  <td className="name-col"><b>{i.name}</b>{i.description && <div className="muted small">{i.description}</div>}</td>
+                  <td>{i.category}</td>
+                  <td className="mono">{i.serial}</td>
+                  <td><RegBadge item={i} /></td>
+                  <td className="num qty-cell">
+                    {canEdit ? (
+                      <div className="qty-ctl" onClick={(e) => e.stopPropagation()}>
+                        <button type="button" className="qty-btn" title="Зменшити на 1" aria-label="Зменшити на 1"
+                          disabled={i.quantity <= 0 || busyQty === i.id} onClick={() => adjustQty(i, -1)}>−</button>
+                        <span className="qty-val">{num(i.quantity)}</span>
+                        <button type="button" className="qty-btn" title="Збільшити на 1" aria-label="Збільшити на 1"
+                          disabled={busyQty === i.id} onClick={() => adjustQty(i, 1)}>+</button>
+                      </div>
+                    ) : num(i.quantity)}
+                  </td>
+                  {showLocation && <td>{i.folder_name || '—'}</td>}
+                  <td>{i.responsible}</td>
+                  <td className="nowrap">{day(i.moved_at)}</td>
+                  <td className="muted small notes-cell" title={[i.kit_notes, i.comment].filter(Boolean).join('\n')}>
+                    {[i.kit_notes, i.comment].filter(Boolean).join(' · ')}
+                  </td>
+                  <td className="actions-col">
+                    <div className="row-actions" onClick={(e) => e.stopPropagation()}>
+                      <button className="btn sm" onClick={() => setModal({ type: 'history', item: i })}>Історія</button>
+                      {canEdit && <>
+                        <button className="btn sm" onClick={() => setModal({ type: 'edit', item: i })}>Редагувати</button>
+                        <button className="btn sm" onClick={() => setModal({ type: 'move', item: i })}>Перемістити</button>
+                        <button className="btn sm" onClick={() => setModal({ type: 'copy', item: i })}>Дублювати</button>
+                        <button className="btn sm danger" onClick={() => deleteItem(i)}>Видалити</button>
+                      </>}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {modal?.type === 'new' && <ItemForm folders={folders} defaultFolder={filtered ? null : folderId} onClose={close} onSaved={saved} />}
+      {modal?.type === 'history' && (
+        <Modal title={`Історія: ${modal.item.name}${modal.item.serial ? ` (${modal.item.serial})` : ''}`} onClose={close} wide>
+          <ItemHistory itemId={modal.item.id} limit={200} tall />
+        </Modal>
+      )}
+      {modal?.type === 'view' && (
+        <ItemView item={modal.item} canEdit={canEdit} onClose={close}
+          onAction={(type) => (type === 'remove' ? deleteItem(modal.item).then((done) => done && close()) : setModal({ type, item: modal.item }))} />
+      )}
+      {modal?.type === 'edit' && <ItemForm item={modal.item} folders={folders} onClose={close} onSaved={saved} />}
+      {modal?.type === 'copy' && (
+        <ItemForm title="Дублювати позицію" item={{ ...modal.item, id: undefined, serial: '' }} folders={folders} onClose={close} onSaved={saved} />
+      )}
+      {modal?.type === 'move' && (
+        <MoveModal title={`Перемістити «${modal.item.name}»${modal.item.serial ? ` (${modal.item.serial})` : ''} до…`} folders={folders}
+          initial={modal.item.folder_id} maxQty={modal.item.quantity} onClose={close}
+          onSave={async (folder_id, quantity) => { await api(`/items/${modal.item.id}/move`, { method: 'POST', body: { folder_id, quantity } }); saved(); }} />
+      )}
+      {modal?.type === 'folder' && (
+        <NameModal title={current ? `Нове розташування всередині «${current.name}»` : 'Нове розташування'} onClose={close}
+          onSave={async (name) => { await api('/folders', { method: 'POST', body: { name, parent_id: folderId } }); saved(); }} />
+      )}
+      {modal?.type === 'rename' && (
+        <NameModal title="Перейменувати розташування" initial={current.name} onClose={close}
+          onSave={async (name) => { await api(`/folders/${current.id}`, { method: 'PUT', body: { name } }); saved(); }} />
+      )}
+      {modal?.type === 'moveFolder' && (
+        <MoveModal title={`Перемістити «${current.name}» до…`} folders={folders} exclude={current.id} initial={current.parent_id} onClose={close}
+          onSave={async (parent_id) => { await api(`/folders/${current.id}`, { method: 'PUT', body: { parent_id } }); saved(); }} />
+      )}
+    </>
+  );
+}
+
+const collator = new Intl.Collator(['uk', 'en'], { numeric: true, sensitivity: 'base' });
+const COLUMNS = [
+  { key: 'name', label: 'Назва', value: (i) => i.name },
+  { key: 'category', label: 'Категорія', value: (i) => i.category },
+  { key: 'serial', label: 'SN', value: (i) => i.serial },
+  { key: 'registered', label: 'Облік', value: (i) => (i.registered ? 'ТАК' : 'НІ') },
+  { key: 'quantity', label: 'К-сть', value: (i) => i.quantity },
+  { key: 'location', label: 'Розташування', value: (i) => i.folder_name || '' },
+  { key: 'responsible', label: 'Відповідальний', value: (i) => i.responsible },
+  { key: 'moved_at', label: 'Дата перем.', value: (i) => i.moved_at || '' },
+  { key: 'notes', label: 'Комплект / примітки', value: (i) => [i.kit_notes, i.comment].filter(Boolean).join(' ') },
+];
+
+export function NameModal({ title, initial = '', onSave, onClose }) {
+  const [name, setName] = useState(initial);
+  const [err, setErr] = useState('');
+  return (
+    <Modal title={title} onClose={onClose}>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); onSave(name).catch((e) => setErr(e.message)); }}>
+        <label className="full">Назва<input autoFocus required value={name} onChange={(e) => setName(e.target.value)} /></label>
+        {err && <div className="error full">{err}</div>}
+        <div className="actions full"><button className="btn primary">Зберегти</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+export function MoveModal({ title, folders, exclude, initial, maxQty, onSave, onClose }) {
+  const [target, setTarget] = useState(initial ?? null);
+  const [qty, setQty] = useState(maxQty ?? 1);
+  const [err, setErr] = useState('');
+  const split = maxQty >= 2; // ask how many to move only when there is more than one unit
+  const submit = (e) => {
+    e.preventDefault();
+    setErr('');
+    if ((target ?? null) === (initial ?? null)) return setErr('Оберіть інше розташування');
+    const n = Number(qty);
+    if (split && !(n > 0 && n <= maxQty)) return setErr(`Кількість має бути від 1 до ${num(maxQty)}`);
+    onSave(target, split ? n : undefined).catch((e) => setErr(e.message));
+  };
+  return (
+    <Modal title={title} onClose={onClose}>
+      <form className="form" onSubmit={submit}>
+        <label className="full">Куди<FolderSelect value={target} onChange={setTarget} folders={folders} exclude={exclude} /></label>
+        {split && (
+          <label className="full">Кількість для переміщення
+            <div className="qty-move">
+              <input type="number" min="1" max={maxQty} step="any" value={qty} onChange={(e) => setQty(e.target.value)} />
+              <span className="muted">з {num(maxQty)}</span>
+              <button type="button" className="btn sm ghost" onClick={() => setQty(maxQty)}>Усі</button>
+            </div>
+            {Number(qty) > 0 && Number(qty) < maxQty && (
+              <small className="muted">Залишиться тут: {num(maxQty - Number(qty))}. Переміщені одиниці стануть окремим рядком у новому розташуванні.</small>
+            )}
+          </label>
+        )}
+        {err && <div className="error full">{err}</div>}
+        <div className="actions full"><button className="btn primary">Перемістити</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function ItemHistory({ itemId, limit, tall }) {
+  const [history, setHistory] = useState(null);
+  useEffect(() => { api(`/activity?item=${itemId}&limit=${limit}`).then(setHistory); }, [itemId, limit]);
+  if (!history) return <p className="muted small">Завантаження…</p>;
+  if (history.length === 0) return <p className="muted small">Історії немає.</p>;
+  return (
+    <ul className={`list history ${tall ? 'tall' : ''}`}>
+      {history.map((a) => (
+        <li key={a.id} className="activity">
+          <span><b>{a.user_name}</b> <span className={`badge ${a.action}`}>{actionLabel(a.action)}</span>{a.details && <span className="muted"> {a.details}</span>}</span>
+          <small className="muted">{when(a.created_at)}</small>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ItemView({ item, canEdit, onClose, onAction }) {
+
+  const fields = [
+    ['Категорія', item.category],
+    ['SN', item.serial && <span className="mono">{item.serial}</span>],
+    ['Облік', <RegBadge item={item} />],
+    ['Кількість', num(item.quantity)],
+    ['Розташування', item.folder_name],
+    ['Відповідальний', item.responsible],
+    ['Дата переміщення', item.moved_at && day(item.moved_at)],
+    ['Оновлено', when(item.updated_at)],
+  ];
+
+  return (
+    <Modal title={item.name} onClose={onClose} wide>
+      {item.description && <p className="lead">{item.description}</p>}
+      <dl className="facts">
+        {fields.map(([k, v]) => (
+          <div key={k} className="fact"><dt>{k}</dt><dd>{v || '—'}</dd></div>
+        ))}
+      </dl>
+      {item.kit_notes && <><h4>Комплект, додаткові примітки</h4><div className="notes">{item.kit_notes}</div></>}
+      {item.comment && <><h4>Коментар</h4><div className="notes">{item.comment}</div></>}
+      <h4>Історія</h4>
+      <ItemHistory itemId={item.id} limit={20} />
+      {canEdit && (
+        <div className="actions view-actions">
+          <button className="btn danger" onClick={() => onAction('remove')}>Видалити</button>
+          <span className="grow" />
+          <button className="btn" onClick={() => onAction('copy')}>Дублювати</button>
+          <button className="btn" onClick={() => onAction('move')}>Перемістити</button>
+          <button className="btn primary" onClick={() => onAction('edit')}>Редагувати</button>
+        </div>
+      )}
+    </Modal>
+  );
+}

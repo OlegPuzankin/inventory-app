@@ -1,0 +1,9 @@
+node_modules
+client/dist
+# runtime data: SQLite DB, JWT secret
+server/data
+# source spreadsheets with real inventory data
+temp_table
+*.xlsx
+.env
+*.log
