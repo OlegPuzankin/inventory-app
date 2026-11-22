@@ -323,3 +323,7 @@ th.sorted .sort-ind { opacity: 1; }
   transition: background .1s, color .1s, border-color .1s; }
 .icon-btn:hover, .icon-btn:focus-visible { background: var(--input); border-color: var(--border); color: var(--text); }
 .icon-btn.danger:hover, .icon-btn.danger:focus-visible { background: var(--warn-soft); border-color: transparent; color: var(--danger); }
+.icon-btn.large { width: 40px; height: 40px; border-color: var(--border); background: var(--input); }
+.icon-btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.icon-btn.primary:hover, .icon-btn.primary:focus-visible { background: var(--primary-hover); border-color: var(--primary-hover); color: #fff; }
+.view-actions { gap: .4rem; }

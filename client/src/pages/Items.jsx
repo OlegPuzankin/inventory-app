@@ -355,9 +355,10 @@ const COLUMNS = [
   { key: 'notes', label: 'Комплект / примітки', value: (i) => [i.kit_notes, i.comment].filter(Boolean).join(' ') },
 ];
 
-function IconBtn({ label, danger, onClick, children }) {
+function IconBtn({ label, danger, primary, large, onClick, children }) {
+  const cls = ['icon-btn', danger && 'danger', primary && 'primary', large && 'large'].filter(Boolean).join(' ');
   return (
-    <button type="button" className={`icon-btn ${danger ? 'danger' : ''}`} title={label} aria-label={label} onClick={onClick}>
+    <button type="button" className={cls} title={label} aria-label={label} onClick={onClick}>
       {children}
     </button>
   );
@@ -457,11 +458,11 @@ function ItemView({ item, canEdit, onClose, onAction }) {
       <ItemHistory itemId={item.id} limit={20} />
       {canEdit && (
         <div className="actions view-actions">
-          <button className="btn danger" onClick={() => onAction('remove')}>Видалити</button>
+          <IconBtn label="Видалити" danger large onClick={() => onAction('remove')}><TrashIcon size={20} /></IconBtn>
           <span className="grow" />
-          <button className="btn" onClick={() => onAction('copy')}>Дублювати</button>
-          <button className="btn" onClick={() => onAction('move')}>Перемістити</button>
-          <button className="btn primary" onClick={() => onAction('edit')}>Редагувати</button>
+          <IconBtn label="Дублювати" large onClick={() => onAction('copy')}><CopyIcon size={20} /></IconBtn>
+          <IconBtn label="Перемістити" large onClick={() => onAction('move')}><MoveIcon size={20} /></IconBtn>
+          <IconBtn label="Редагувати" large primary onClick={() => onAction('edit')}><EditIcon size={20} /></IconBtn>
         </div>
       )}
     </Modal>
