@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { actionLabel, api, day, downloadXlsx, num, when } from '../api.js';
 import { useAuth } from '../App.jsx';
 import { FolderSelect, ItemForm, Modal, RegBadge } from '../components/ui.jsx';
-import { LocationIcon } from '../components/icons.jsx';
+import { CopyIcon, EditIcon, HistoryIcon, LocationIcon, MoveIcon, TrashIcon } from '../components/icons.jsx';
 
 export default function Items() {
   const { canEdit } = useAuth();
@@ -107,6 +107,80 @@ export default function Items() {
   };
   const showLocation = filtered;
 
+  // optional grouping of rows with the same name (e.g. many KOL7V with different SN)
+  const [grouped, setGrouped] = useState(() => {
+    try { return localStorage.getItem('inv_grouped') === '1'; } catch { return false; }
+  });
+  const [expanded, setExpanded] = useState(() => new Set());
+  const toggleGrouped = () => setGrouped((g) => {
+    try { localStorage.setItem('inv_grouped', g ? '0' : '1'); } catch {}
+    return !g;
+  });
+  const toggleGroup = (key) => setExpanded((prev) => {
+    const next = new Set(prev);
+    next.has(key) ? next.delete(key) : next.add(key);
+    return next;
+  });
+  const groups = useMemo(() => {
+    const map = new Map();
+    for (const i of sortedItems) {
+      const key = i.name.trim().toLowerCase();
+      if (!map.has(key)) map.set(key, { key, name: i.name, items: [] });
+      map.get(key).items.push(i);
+    }
+    const common = (list, f) => (list.every((x) => f(x) === f(list[0])) ? f(list[0]) : null);
+    return [...map.values()].map((g) => ({
+      ...g,
+      quantity: g.items.reduce((t, i) => t + i.quantity, 0),
+      category: common(g.items, (i) => i.category || ''),
+      registered: common(g.items, (i) => (i.registered ? 1 : 0)),
+      responsible: common(g.items, (i) => i.responsible || ''),
+      location: common(g.items, (i) => i.folder_name || '—'),
+      locations: new Set(g.items.map((i) => i.folder_id)).size,
+      serials: g.items.filter((i) => i.serial).length,
+      moved_at: g.items.reduce((m, i) => (i.moved_at && i.moved_at > (m || '') ? i.moved_at : m), null),
+    }));
+  }, [sortedItems]);
+  const expandAll = () => setExpanded(new Set(groups.filter((g) => g.items.length > 1).map((g) => g.key)));
+  const multiGroups = groups.filter((g) => g.items.length > 1).length;
+
+  const renderRow = (i, child = false) => (
+    <tr key={i.id} className={`clickable ${child ? 'child-row' : ''}`} onClick={() => setModal({ type: 'view', item: i })}>
+      <td className="name-col">{child ? <span className="child-mark" aria-hidden="true" /> : null}<b>{i.name}</b>{i.description && <div className="muted small">{i.description}</div>}</td>
+      <td>{i.category}</td>
+      <td className="mono">{i.serial}</td>
+      <td><RegBadge item={i} /></td>
+      <td className="num qty-cell">
+        {canEdit ? (
+          <div className="qty-ctl" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="qty-btn" title="Зменшити на 1" aria-label="Зменшити на 1"
+              disabled={i.quantity <= 0 || busyQty === i.id} onClick={() => adjustQty(i, -1)}>−</button>
+            <span className="qty-val">{num(i.quantity)}</span>
+            <button type="button" className="qty-btn" title="Збільшити на 1" aria-label="Збільшити на 1"
+              disabled={busyQty === i.id} onClick={() => adjustQty(i, 1)}>+</button>
+          </div>
+        ) : num(i.quantity)}
+      </td>
+      {showLocation && <td>{i.folder_name || '—'}</td>}
+      <td>{i.responsible}</td>
+      <td className="nowrap">{day(i.moved_at)}</td>
+      <td className="muted small notes-cell" title={[i.kit_notes, i.comment].filter(Boolean).join('\n')}>
+        {[i.kit_notes, i.comment].filter(Boolean).join(' · ')}
+      </td>
+      <td className="actions-col">
+        <div className="row-actions" onClick={(e) => e.stopPropagation()}>
+          <IconBtn label="Історія" onClick={() => setModal({ type: 'history', item: i })}><HistoryIcon /></IconBtn>
+          {canEdit && <>
+            <IconBtn label="Редагувати" onClick={() => setModal({ type: 'edit', item: i })}><EditIcon /></IconBtn>
+            <IconBtn label="Перемістити" onClick={() => setModal({ type: 'move', item: i })}><MoveIcon /></IconBtn>
+            <IconBtn label="Дублювати" onClick={() => setModal({ type: 'copy', item: i })}><CopyIcon /></IconBtn>
+            <IconBtn label="Видалити" danger onClick={() => deleteItem(i)}><TrashIcon /></IconBtn>
+          </>}
+        </div>
+      </td>
+    </tr>
+  );
+
   return (
     <>
       <div className="page-head">
@@ -128,6 +202,11 @@ export default function Items() {
           )}
         </div>
         <div className="toolbar">
+          <button className={`btn ${grouped ? 'toggle-on' : 'ghost'}`} onClick={toggleGrouped} aria-pressed={grouped}
+            title="Об’єднати рядки з однаковою назвою">Групувати</button>
+          {grouped && multiGroups > 0 && (expanded.size > 0
+            ? <button className="btn ghost" onClick={() => setExpanded(new Set())}>Згорнути все</button>
+            : <button className="btn ghost" onClick={expandAll}>Розгорнути все</button>)}
           <button className="btn ghost" onClick={downloadXlsx}>Експорт в Excel</button>
           {canEdit && !filtered && <button className="btn" onClick={() => setModal({ type: 'folder' })}>+ Розташування</button>}
           {canEdit && <button className="btn primary" onClick={() => setModal({ type: 'new' })}>+ Позиція</button>}
@@ -190,42 +269,39 @@ export default function Items() {
               </tr>
             </thead>
             <tbody>
-              {sortedItems.map((i) => (
-                <tr key={i.id} className="clickable" onClick={() => setModal({ type: 'view', item: i })}>
-                  <td className="name-col"><b>{i.name}</b>{i.description && <div className="muted small">{i.description}</div>}</td>
-                  <td>{i.category}</td>
-                  <td className="mono">{i.serial}</td>
-                  <td><RegBadge item={i} /></td>
-                  <td className="num qty-cell">
-                    {canEdit ? (
-                      <div className="qty-ctl" onClick={(e) => e.stopPropagation()}>
-                        <button type="button" className="qty-btn" title="Зменшити на 1" aria-label="Зменшити на 1"
-                          disabled={i.quantity <= 0 || busyQty === i.id} onClick={() => adjustQty(i, -1)}>−</button>
-                        <span className="qty-val">{num(i.quantity)}</span>
-                        <button type="button" className="qty-btn" title="Збільшити на 1" aria-label="Збільшити на 1"
-                          disabled={busyQty === i.id} onClick={() => adjustQty(i, 1)}>+</button>
-                      </div>
-                    ) : num(i.quantity)}
-                  </td>
-                  {showLocation && <td>{i.folder_name || '—'}</td>}
-                  <td>{i.responsible}</td>
-                  <td className="nowrap">{day(i.moved_at)}</td>
-                  <td className="muted small notes-cell" title={[i.kit_notes, i.comment].filter(Boolean).join('\n')}>
-                    {[i.kit_notes, i.comment].filter(Boolean).join(' · ')}
-                  </td>
-                  <td className="actions-col">
-                    <div className="row-actions" onClick={(e) => e.stopPropagation()}>
-                      <button className="btn sm" onClick={() => setModal({ type: 'history', item: i })}>Історія</button>
-                      {canEdit && <>
-                        <button className="btn sm" onClick={() => setModal({ type: 'edit', item: i })}>Редагувати</button>
-                        <button className="btn sm" onClick={() => setModal({ type: 'move', item: i })}>Перемістити</button>
-                        <button className="btn sm" onClick={() => setModal({ type: 'copy', item: i })}>Дублювати</button>
-                        <button className="btn sm danger" onClick={() => deleteItem(i)}>Видалити</button>
-                      </>}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {!grouped && sortedItems.map((i) => renderRow(i))}
+              {grouped && groups.map((g) => {
+                if (g.items.length === 1) return renderRow(g.items[0]);
+                const open = expanded.has(g.key);
+                return (
+                  <Fragment key={'g:' + g.key}>
+                    <tr className={`clickable group-row ${open ? 'open' : ''}`} onClick={() => toggleGroup(g.key)}>
+                      <td className="name-col">
+                        <span className="caret" aria-hidden="true">{open ? '▾' : '▸'}</span>
+                        <b>{g.name}</b> <span className="group-count">{g.items.length} рядк.</span>
+                      </td>
+                      <td>{g.category ?? <span className="muted">різні</span>}</td>
+                      <td className="muted small nowrap">{g.serials ? `${g.serials} SN` : ''}</td>
+                      <td>{g.registered === null ? <span className="muted small">змішано</span> : <RegBadge item={{ registered: g.registered }} />}</td>
+                      <td className="num qty-cell">
+                        {canEdit ? (
+                          <div className="qty-ctl">
+                            <span className="qty-btn-ph" aria-hidden="true" />
+                            <span className="qty-val group-qty" title="Загальна кількість у групі">{num(g.quantity)}</span>
+                            <span className="qty-btn-ph" aria-hidden="true" />
+                          </div>
+                        ) : <span className="group-qty">{num(g.quantity)}</span>}
+                      </td>
+                      {showLocation && <td>{g.location ?? <span className="muted">{g.locations} розташ.</span>}</td>}
+                      <td>{g.responsible ?? <span className="muted">різні</span>}</td>
+                      <td className="nowrap">{day(g.moved_at)}</td>
+                      <td />
+                      <td className="actions-col" />
+                    </tr>
+                    {open && g.items.map((i) => renderRow(i, true))}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -278,6 +354,14 @@ const COLUMNS = [
   { key: 'moved_at', label: 'Дата перем.', value: (i) => i.moved_at || '' },
   { key: 'notes', label: 'Комплект / примітки', value: (i) => [i.kit_notes, i.comment].filter(Boolean).join(' ') },
 ];
+
+function IconBtn({ label, danger, onClick, children }) {
+  return (
+    <button type="button" className={`icon-btn ${danger ? 'danger' : ''}`} title={label} aria-label={label} onClick={onClick}>
+      {children}
+    </button>
+  );
+}
 
 export function NameModal({ title, initial = '', onSave, onClose }) {
   const [name, setName] = useState(initial);

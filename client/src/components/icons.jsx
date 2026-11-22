@@ -68,3 +68,40 @@ export const LogoutIcon = (p) => (
     <path d="M10 12h10M16.5 8.5 20 12l-3.5 3.5" />
   </Svg>
 );
+
+export const HistoryIcon = (p) => (
+  <Svg {...p}>
+    <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" />
+    <path d="M3.5 3.5V8H8" />
+    <path d="M12 7.5V12l3 2" />
+  </Svg>
+);
+
+export const EditIcon = (p) => (
+  <Svg {...p}>
+    <path d="M4 20h4.5L19.3 9.2a2.1 2.1 0 0 0 0-3L17.8 4.7a2.1 2.1 0 0 0-3 0L4 15.5z" />
+    <path d="M13.5 6l4.5 4.5" />
+  </Svg>
+);
+
+export const MoveIcon = (p) => (
+  <Svg {...p}>
+    <path d="M4 12h15M14.5 7.5 19 12l-4.5 4.5" />
+    <path d="M4 5v14" />
+  </Svg>
+);
+
+export const CopyIcon = (p) => (
+  <Svg {...p}>
+    <rect x="8.5" y="8.5" width="12" height="12" rx="2" />
+    <path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3" />
+  </Svg>
+);
+
+export const TrashIcon = (p) => (
+  <Svg {...p}>
+    <path d="M4 6.5h16M9.5 6.5V4.5h5v2" />
+    <path d="M6 6.5l1 13a1.5 1.5 0 0 0 1.5 1.4h7a1.5 1.5 0 0 0 1.5-1.4l1-13" />
+    <path d="M10 11v6M14 11v6" />
+  </Svg>
+);

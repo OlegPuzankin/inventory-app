@@ -48,14 +48,14 @@ main { flex: 1; min-width: 0; }
 .search { flex: 1; max-width: 520px; }
 .search input { width: 100%; border-radius: 999px; padding-left: 1rem; }
 .content { padding: 1.5rem; max-width: 1300px; }
-.menu-btn { display: none; }
+.btn.menu-btn { display: none; }
 .scrim { display: none; }
 
 @media (max-width: 800px) {
   .sidebar { position: fixed; left: -240px; z-index: 30; transition: left .2s; }
   .sidebar.open { left: 0; }
   .scrim { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 20; }
-  .menu-btn { display: inline-flex; }
+  .btn.menu-btn { display: inline-flex; }
   .topbar, .content { padding-left: 1rem; padding-right: 1rem; }
 }
 
@@ -301,3 +301,25 @@ th.sorted .sort-ind { opacity: 1; }
 .qty-btn:disabled { opacity: .25 !important; cursor: default; }
 .items-table tbody tr:not(:hover) .qty-btn:disabled { opacity: 0 !important; }
 @media (hover: none) { .qty-btn { opacity: 1; } }
+
+/* grouping rows with the same name */
+.btn.toggle-on { background: var(--accent-soft); border-color: var(--primary); color: #cfe0f5; }
+.group-row td { background: color-mix(in srgb, var(--card) 70%, var(--input)); }
+.group-row .caret { display: inline-block; width: 1.1rem; color: var(--muted); }
+.group-row.open td { border-bottom-color: transparent; }
+.group-count { font-size: .78rem; color: var(--muted); background: var(--input); border: 1px solid var(--border);
+  border-radius: 999px; padding: .05rem .5rem; margin-left: .35rem; white-space: nowrap; }
+.child-row td { background: color-mix(in srgb, var(--bg) 60%, var(--card)); }
+.child-row td.name-col { padding-left: 2.1rem; position: relative; }
+.child-mark { position: absolute; left: 1.15rem; top: 0; bottom: 50%; width: .6rem; border-left: 1px solid #3a4250; border-bottom: 1px solid #3a4250; }
+.child-row .name-col b { font-weight: 400; color: var(--muted); }
+.qty-btn-ph { display: inline-block; width: 24px; height: 24px; }
+.group-qty { color: #f5c542; font-weight: 600; }
+
+/* icon-only row actions */
+.row-actions { gap: .15rem; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0;
+  border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer;
+  transition: background .1s, color .1s, border-color .1s; }
+.icon-btn:hover, .icon-btn:focus-visible { background: var(--input); border-color: var(--border); color: var(--text); }
+.icon-btn.danger:hover, .icon-btn.danger:focus-visible { background: var(--warn-soft); border-color: transparent; color: var(--danger); }
