@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
   username TEXT NOT NULL UNIQUE COLLATE NOCASE,
   name TEXT NOT NULL,
   password_hash TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'editor' CHECK (role IN ('admin','editor','viewer')),
+  role TEXT NOT NULL DEFAULT 'basic' CHECK (role IN ('admin','editor','basic','viewer')),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 -- Folders = locations (ПОТОЧНЕ РОЗТАШ.)
@@ -70,6 +70,29 @@ CREATE TABLE IF NOT EXISTS activity (
 );
 CREATE INDEX IF NOT EXISTS idx_activity_item ON activity(item_id);
 `);
+
+// Migration: older DBs have a users.role CHECK without 'basic'. SQLite can't alter a CHECK,
+// so rebuild the table (nothing references users via foreign keys).
+const usersSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get()?.sql || '';
+if (!usersSql.includes("'basic'")) {
+  db.exec(`
+    BEGIN;
+    CREATE TABLE users_new (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'basic' CHECK (role IN ('admin','editor','basic','viewer')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    INSERT INTO users_new (id, username, name, password_hash, role, created_at)
+      SELECT id, username, name, password_hash, role, created_at FROM users;
+    DROP TABLE users;
+    ALTER TABLE users_new RENAME TO users;
+    COMMIT;`);
+}
+
+export const ROLES = ['admin', 'editor', 'basic', 'viewer'];
 
 // First run: create default admin
 const { n } = db.prepare('SELECT COUNT(*) AS n FROM users').get();

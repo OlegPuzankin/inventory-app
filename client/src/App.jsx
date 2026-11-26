@@ -25,11 +25,13 @@ export default function App() {
   const login = (token, u) => { setToken(token); setUser(u); };
   const logout = () => { setToken(null); setUser(null); };
   const canEdit = user && user.role !== 'viewer';
+  // locations + deleting: admin and "редактор advanced" only
+  const canManage = user && (user.role === 'admin' || user.role === 'editor');
 
   if (!ready) return null;
 
   return (
-    <AuthCtx.Provider value={{ user, login, logout, canEdit }}>
+    <AuthCtx.Provider value={{ user, login, logout, canEdit, canManage }}>
       <Routes>
         <Route path="/login" element={user ? <Navigate to="/" /> : <Login />} />
         <Route path="/*" element={user ? <Shell /> : <Navigate to="/login" />} />

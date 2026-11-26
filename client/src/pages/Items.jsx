@@ -6,7 +6,7 @@ import { FolderSelect, ItemForm, Modal, RegBadge } from '../components/ui.jsx';
 import { CopyIcon, EditIcon, HistoryIcon, LocationIcon, MoveIcon, TrashIcon } from '../components/icons.jsx';
 
 export default function Items() {
-  const { canEdit } = useAuth();
+  const { canEdit, canManage } = useAuth();
   const [params, setParams] = useSearchParams();
   const folderId = params.get('folder') ? Number(params.get('folder')) : null;
   const q = params.get('q') || '';
@@ -174,7 +174,7 @@ export default function Items() {
             <IconBtn label="Редагувати" onClick={() => setModal({ type: 'edit', item: i })}><EditIcon /></IconBtn>
             <IconBtn label="Перемістити" onClick={() => setModal({ type: 'move', item: i })}><MoveIcon /></IconBtn>
             <IconBtn label="Дублювати" onClick={() => setModal({ type: 'copy', item: i })}><CopyIcon /></IconBtn>
-            <IconBtn label="Видалити" danger onClick={() => deleteItem(i)}><TrashIcon /></IconBtn>
+            {canManage && <IconBtn label="Видалити" danger onClick={() => deleteItem(i)}><TrashIcon /></IconBtn>}
           </>}
         </div>
       </td>
@@ -208,12 +208,12 @@ export default function Items() {
             ? <button className="btn ghost" onClick={() => setExpanded(new Set())}>Згорнути все</button>
             : <button className="btn ghost" onClick={expandAll}>Розгорнути все</button>)}
           <button className="btn ghost" onClick={downloadXlsx}>Експорт в Excel</button>
-          {canEdit && !filtered && <button className="btn" onClick={() => setModal({ type: 'folder' })}>+ Розташування</button>}
+          {canManage && !filtered && <button className="btn" onClick={() => setModal({ type: 'folder' })}>+ Розташування</button>}
           {canEdit && <button className="btn primary" onClick={() => setModal({ type: 'new' })}>+ Позиція</button>}
         </div>
       </div>
 
-      {current && canEdit && !filtered && (
+      {current && canManage && !filtered && (
         <div className="folder-actions">
           <button className="btn ghost sm" onClick={() => setModal({ type: 'rename' })}>Перейменувати розташування</button>
           <button className="btn ghost sm" onClick={() => setModal({ type: 'moveFolder' })}>Перемістити розташування</button>
@@ -314,7 +314,7 @@ export default function Items() {
         </Modal>
       )}
       {modal?.type === 'view' && (
-        <ItemView item={modal.item} canEdit={canEdit} onClose={close}
+        <ItemView item={modal.item} canEdit={canEdit} canDelete={canManage} onClose={close}
           onAction={(type) => (type === 'remove' ? deleteItem(modal.item).then((done) => done && close()) : setModal({ type, item: modal.item }))} />
       )}
       {modal?.type === 'edit' && <ItemForm item={modal.item} folders={folders} onClose={close} onSaved={saved} />}
@@ -431,7 +431,7 @@ function ItemHistory({ itemId, limit, tall }) {
   );
 }
 
-function ItemView({ item, canEdit, onClose, onAction }) {
+function ItemView({ item, canEdit, canDelete, onClose, onAction }) {
 
   const fields = [
     ['Категорія', item.category],
@@ -458,7 +458,7 @@ function ItemView({ item, canEdit, onClose, onAction }) {
       <ItemHistory itemId={item.id} limit={20} />
       {canEdit && (
         <div className="actions view-actions">
-          <IconBtn label="Видалити" danger large onClick={() => onAction('remove')}><TrashIcon size={20} /></IconBtn>
+          {canDelete && <IconBtn label="Видалити" danger large onClick={() => onAction('remove')}><TrashIcon size={20} /></IconBtn>}
           <span className="grow" />
           <IconBtn label="Дублювати" large onClick={() => onAction('copy')}><CopyIcon size={20} /></IconBtn>
           <IconBtn label="Перемістити" large onClick={() => onAction('move')}><MoveIcon size={20} /></IconBtn>

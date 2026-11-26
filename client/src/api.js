@@ -38,5 +38,5 @@ const ACTIONS = {
   imported: 'імпортовано', added: 'додано', removed: 'списано',
 };
 export const actionLabel = (a) => ACTIONS[a] || a;
-const ROLES = { admin: 'адміністратор', editor: 'редактор', viewer: 'перегляд' };
+const ROLES = { admin: 'адміністратор', editor: 'редактор advanced', basic: 'базовий користувач', viewer: 'перегляд' };
 export const roleLabel = (r) => ROLES[r] || r;

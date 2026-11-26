@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
-import { db, JWT_SECRET, logActivity, ensureCategory, today } from './db.js';
+import { db, JWT_SECRET, ROLES, logActivity, ensureCategory, today } from './db.js';
 import { parseWorkbook, importRows, exportWorkbook } from './xlsx.js';
 
 const app = express();
@@ -30,6 +30,8 @@ function auth(req, res, next) {
   }
 }
 const canEdit = (req, res, next) => (req.user.role === 'viewer' ? res.status(403).json({ error: 'Обліковий запис лише для перегляду' }) : next());
+// Managing locations and deleting items: admin + editor ("редактор advanced"), not basic users
+const canManage = (req, res, next) => (['admin', 'editor'].includes(req.user.role) ? next() : res.status(403).json({ error: 'Недостатньо прав: потрібен редактор advanced' }));
 const isAdmin = (req, res, next) => (req.user.role !== 'admin' ? res.status(403).json({ error: 'Лише для адміністраторів' }) : next());
 
 app.post('/api/auth/login', wrap((req, res) => {
@@ -59,7 +61,8 @@ app.get('/api/users', isAdmin, (req, res) => {
   res.json(db.prepare('SELECT id, username, name, role, created_at FROM users ORDER BY name').all());
 });
 app.post('/api/users', isAdmin, wrap((req, res) => {
-  const { username, name, password, role = 'editor' } = req.body || {};
+  const { username, name, password, role = 'basic' } = req.body || {};
+  if (!ROLES.includes(role)) return res.status(400).json({ error: 'Невідома роль' });
   if (!username || !name || !password || password.length < 6)
     return res.status(400).json({ error: 'Потрібні логін, ім’я та пароль (щонайменше 6 символів)' });
   try {
@@ -73,6 +76,7 @@ app.post('/api/users', isAdmin, wrap((req, res) => {
 app.put('/api/users/:id', isAdmin, wrap((req, res) => {
   const id = Number(req.params.id);
   const { name, role, password } = req.body || {};
+  if (role && !ROLES.includes(role)) return res.status(400).json({ error: 'Невідома роль' });
   if (id === req.user.id && role && role !== 'admin') return res.status(400).json({ error: 'Не можна зняти роль адміністратора із себе' });
   if (name) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, id);
   if (role) db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, id);
@@ -94,13 +98,13 @@ app.get('/api/folders', (req, res) => {
     SELECT f.*, (SELECT COUNT(*) FROM items i WHERE i.folder_id = f.id) AS item_count
     FROM folders f ORDER BY f.name COLLATE NOCASE`).all());
 });
-app.post('/api/folders', canEdit, wrap((req, res) => {
+app.post('/api/folders', canManage, wrap((req, res) => {
   const { name, parent_id = null } = req.body || {};
   if (!name?.trim()) return res.status(400).json({ error: 'Потрібна назва' });
   const r = db.prepare('INSERT INTO folders (name, parent_id) VALUES (?,?)').run(name.trim(), parent_id || null);
   res.json({ id: Number(r.lastInsertRowid) });
 }));
-app.put('/api/folders/:id', canEdit, wrap((req, res) => {
+app.put('/api/folders/:id', canManage, wrap((req, res) => {
   const id = Number(req.params.id);
   const { name, parent_id } = req.body || {};
   if (name !== undefined) db.prepare('UPDATE folders SET name = ? WHERE id = ?').run(name.trim(), id);
@@ -115,7 +119,7 @@ app.put('/api/folders/:id', canEdit, wrap((req, res) => {
   }
   res.json({ ok: true });
 }));
-app.delete('/api/folders/:id', canEdit, wrap((req, res) => {
+app.delete('/api/folders/:id', canManage, wrap((req, res) => {
   // Move contents up to the parent folder, then delete
   const id = Number(req.params.id);
   const f = db.prepare('SELECT * FROM folders WHERE id = ?').get(id);
@@ -272,7 +276,7 @@ app.post('/api/items/:id/adjust', canEdit, wrap((req, res) => {
   res.json({ quantity: qty });
 }));
 
-app.delete('/api/items/:id', canEdit, wrap((req, res) => {
+app.delete('/api/items/:id', canManage, wrap((req, res) => {
   const item = db.prepare('SELECT * FROM items WHERE id = ?').get(Number(req.params.id));
   if (!item) return res.status(404).json({ error: 'Не знайдено' });
   db.prepare('DELETE FROM items WHERE id = ?').run(item.id);

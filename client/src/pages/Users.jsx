@@ -5,7 +5,8 @@ import { Combo, Modal } from '../components/ui.jsx';
 
 const ROLES = {
   admin: 'Адміністратор — усе, включно з користувачами',
-  editor: 'Редактор — додавання, редагування, видалення позицій',
+  editor: 'Редактор advanced — усі дії з позиціями та розташуваннями, включно з видаленням',
+  basic: 'Базовий користувач — створення, редагування, переміщення позицій; без видалення і без розташувань',
   viewer: 'Перегляд — лише читання',
 };
 
@@ -54,7 +55,7 @@ export default function Users() {
 
 function UserForm({ user, onClose, onSaved }) {
   const isNew = !user.id;
-  const [f, setF] = useState({ username: '', name: '', role: 'editor', password: '', ...user });
+  const [f, setF] = useState({ username: '', name: '', role: 'basic', password: '', ...user });
   const [err, setErr] = useState('');
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
