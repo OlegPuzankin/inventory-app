@@ -375,3 +375,14 @@ th.sorted .sort-ind { opacity: 1; }
     padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom)); }
   .icon-btn.large { width: 48px; height: 48px; }
 }
+
+/* account row in Settings (logout is easy to find on phones) */
+.account-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.account-row p { margin: 0; }
+
+/* phones: 100vh includes the area under the browser bars, which pushed the sidebar footer
+   (user + logout) off-screen; use the dynamic viewport height instead */
+@media (max-width: 800px) {
+  .sidebar { height: 100vh; height: 100dvh; overflow-y: auto; }
+  .sidebar-foot { padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
+}

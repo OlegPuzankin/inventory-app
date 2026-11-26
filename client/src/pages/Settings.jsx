@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { api, roleLabel } from '../api.js';
 import { useAuth } from '../App.jsx';
+import { LogoutIcon } from '../components/icons.jsx';
 
 export default function Settings() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [msg, setMsg] = useState(null);
@@ -22,7 +23,10 @@ export default function Settings() {
       <h2>Налаштування</h2>
       <section className="card narrow">
         <h3>Обліковий запис</h3>
-        <p><b>{user.name}</b> <span className="muted">({user.username}, {roleLabel(user.role)})</span></p>
+        <div className="account-row">
+          <p><b>{user.name}</b> <span className="muted">({user.username}, {roleLabel(user.role)})</span></p>
+          <button type="button" className="btn" onClick={logout}><LogoutIcon size={16} /> Вийти</button>
+        </div>
         <form className="form" onSubmit={submit}>
           <label className="full">Поточний пароль<input type="password" required value={current} onChange={(e) => setCurrent(e.target.value)} /></label>
           <label className="full">Новий пароль<input type="password" required minLength={6} value={next} onChange={(e) => setNext(e.target.value)} /></label>
