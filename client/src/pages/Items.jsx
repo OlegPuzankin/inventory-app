@@ -2,11 +2,12 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { actionLabel, api, day, downloadXlsx, num, when } from '../api.js';
 import { useAuth } from '../App.jsx';
-import { FolderSelect, ItemForm, Modal, RegBadge } from '../components/ui.jsx';
+import { Combo, FolderSelect, ItemForm, Modal, RegBadge } from '../components/ui.jsx';
 import { CopyIcon, EditIcon, HistoryIcon, LocationIcon, MoveIcon, TrashIcon } from '../components/icons.jsx';
 
 export default function Items() {
   const { canEdit, canManage } = useAuth();
+  const mobile = useMedia('(max-width: 700px)'); // phones: cards instead of the table
   const [params, setParams] = useSearchParams();
   const folderId = params.get('folder') ? Number(params.get('folder')) : null;
   const q = params.get('q') || '';
@@ -78,11 +79,11 @@ export default function Items() {
   const [sort, setSort] = useState(() => {
     try { return JSON.parse(localStorage.getItem('inv_sort')) || null; } catch { return null; }
   });
-  const sortBy = (key) => {
-    const next = sort?.key !== key ? { key, dir: 1 } : sort.dir === 1 ? { key, dir: -1 } : null;
+  const applySort = (next) => {
     setSort(next);
     try { localStorage.setItem('inv_sort', JSON.stringify(next)); } catch {}
   };
+  const sortBy = (key) => applySort(sort?.key !== key ? { key, dir: 1 } : sort.dir === 1 ? { key, dir: -1 } : null);
   const sortedItems = useMemo(() => {
     if (!sort) return items;
     const col = COLUMNS.find((c) => c.key === sort.key);
@@ -181,6 +182,72 @@ export default function Items() {
     </tr>
   );
 
+  // ---- phone layout: one card per item ----
+  const openItem = (i) => setModal({ type: 'view', item: i });
+  const onKeyOpen = (fn) => (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
+  const qtyBig = (i) => (canEdit ? (
+    <div className="qty-ctl big" onClick={(e) => e.stopPropagation()}>
+      <button type="button" className="qty-btn" aria-label="Зменшити на 1"
+        disabled={i.quantity <= 0 || busyQty === i.id} onClick={() => adjustQty(i, -1)}>−</button>
+      <span className="qty-val">{num(i.quantity)}</span>
+      <button type="button" className="qty-btn" aria-label="Збільшити на 1"
+        disabled={busyQty === i.id} onClick={() => adjustQty(i, 1)}>+</button>
+    </div>
+  ) : <span className="qty-val big">{num(i.quantity)}</span>);
+
+  const renderCard = (i, child = false) => (
+    <div key={i.id} className={`item-card ${child ? 'child' : ''}`} role="button" tabIndex={0}
+      onClick={() => openItem(i)} onKeyDown={onKeyOpen(() => openItem(i))}>
+      <div className="ic-main">
+        <div className="ic-name">{i.name}</div>
+        {i.description && <div className="ic-desc">{i.description}</div>}
+        <Meta parts={[i.category, i.serial && <span className="mono">SN {i.serial}</span>]} />
+        <Meta parts={[
+          showLocation && i.folder_name && <><LocationIcon size={13} />{i.folder_name}</>,
+          i.responsible,
+          i.moved_at && day(i.moved_at),
+        ]} />
+      </div>
+      <div className="ic-side">
+        <RegBadge item={i} />
+        {qtyBig(i)}
+      </div>
+    </div>
+  );
+
+  const renderGroupCard = (g) => {
+    if (g.items.length === 1) return renderCard(g.items[0]);
+    const open = expanded.has(g.key);
+    return (
+      <Fragment key={'g:' + g.key}>
+        <div className={`item-card group ${open ? 'open' : ''}`} role="button" tabIndex={0} aria-expanded={open}
+          onClick={() => toggleGroup(g.key)} onKeyDown={onKeyOpen(() => toggleGroup(g.key))}>
+          <div className="ic-main">
+            <div className="ic-name">
+              <span className="caret" aria-hidden="true">{open ? '▾' : '▸'}</span>{g.name}
+              <span className="group-count">{g.items.length} рядк.</span>
+            </div>
+            <Meta parts={[
+              g.category === null ? 'різні категорії' : g.category,
+              g.serials > 0 && `${g.serials} SN`,
+              showLocation && (g.location ?? `${g.locations} розташ.`),
+            ]} />
+          </div>
+          <div className="ic-side">
+            {g.registered === null ? <span className="muted small">змішано</span> : <RegBadge item={{ registered: g.registered }} />}
+            <span className="group-qty big" title="Загальна кількість у групі">{num(g.quantity)}</span>
+          </div>
+        </div>
+        {open && <div className="group-children">{g.items.map((i) => renderCard(i, true))}</div>}
+      </Fragment>
+    );
+  };
+
+  const sortOptions = [
+    { value: '', label: 'Без сортування' },
+    ...COLUMNS.filter((c) => c.key !== 'notes' && (c.key !== 'location' || showLocation)).map((c) => ({ value: c.key, label: c.label })),
+  ];
+
   return (
     <>
       <div className="page-head">
@@ -258,7 +325,28 @@ export default function Items() {
         </div>
       )}
 
-      {items.length > 0 && (
+      {items.length > 0 && mobile && (
+        <>
+          <div className="sort-bar">
+            <span className="muted small">Сортувати</span>
+            <div className="sort-combo">
+              <Combo value={sort?.key || ''} options={sortOptions}
+                onChange={(key) => applySort(key ? { key, dir: sort?.key === key ? sort.dir : 1 } : null)} />
+            </div>
+            {sort && (
+              <button type="button" className="btn icon" onClick={() => applySort({ ...sort, dir: -sort.dir })}
+                aria-label={sort.dir === 1 ? 'За зростанням' : 'За спаданням'} title="Змінити напрямок">
+                {sort.dir === 1 ? '▲' : '▼'}
+              </button>
+            )}
+          </div>
+          <div className="cards">
+            {grouped ? groups.map(renderGroupCard) : sortedItems.map((i) => renderCard(i))}
+          </div>
+        </>
+      )}
+
+      {items.length > 0 && !mobile && (
         <div className="card table-wrap">
           <table className="items-table">
             <thead>
@@ -354,6 +442,30 @@ const COLUMNS = [
   { key: 'moved_at', label: 'Дата перем.', value: (i) => i.moved_at || '' },
   { key: 'notes', label: 'Комплект / примітки', value: (i) => [i.kit_notes, i.comment].filter(Boolean).join(' ') },
 ];
+
+// true while the media query matches; follows window resizes / rotation
+function useMedia(query) {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const update = () => setMatches(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, [query]);
+  return matches;
+}
+
+// "a · b · c" line on item cards; empty parts are skipped
+function Meta({ parts }) {
+  const shown = parts.filter(Boolean);
+  if (!shown.length) return null;
+  return (
+    <div className="ic-meta">
+      {shown.map((p, k) => <Fragment key={k}>{k > 0 && <span className="dot">·</span>}<span className="ic-part">{p}</span></Fragment>)}
+    </div>
+  );
+}
 
 function IconBtn({ label, danger, primary, large, onClick, children }) {
   const cls = ['icon-btn', danger && 'danger', primary && 'primary', large && 'large'].filter(Boolean).join(' ');
